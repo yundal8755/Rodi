@@ -17,51 +17,51 @@ struct RootView: View {
     private let dependencies: AppDependencies
 
     init() {
-        let onboardingProgressStore = OnboardingProgressStore()
-
+        let networkConnectionMonitor = NetworkConnectionMonitor()
         let dependencies = AppDependencies()
         self.dependencies = dependencies
 
-        let reviewFlowReducer = ReviewFlowFactory.make(
-            placeRepository: dependencies.placeRepository,
-            practiceRepository: dependencies.practiceRepository,
-            reviewRepository: dependencies.reviewRepository,
-            usesServerReviewForm: AppEnvironment.current == .development
+        _store = StateObject(wrappedValue: dependencies.makeRootStore())
+
+        _networkConnectionMonitor = StateObject(
+            wrappedValue: networkConnectionMonitor
         )
-
-        let drivePracticeReducer = DrivePracticeReducer(
-            practiceRepository: dependencies.practiceRepository,
-            measurementStore: dependencies.practiceMeasurementStore,
-            drivePracticeService: dependencies.drivePracticeService
-        )
-
-        _store = StateObject(
-            wrappedValue: Store(
-                state: RootReducer.State(),
-                reducer: RootReducer(
-                    tokenStore: dependencies.tokenStore,
-                    authRepository: dependencies.authRepository,
-                    onboardingProgressStore: onboardingProgressStore,
-                    reviewFlowReducer: reviewFlowReducer,
-                    drivePracticeReducer: drivePracticeReducer
-                )
-            )
-        )
-
-        let networkConnectionMonitor = NetworkConnectionMonitor()
-
-        _networkConnectionMonitor = StateObject(wrappedValue: networkConnectionMonitor)
     }
 
     var body: some View {
+
+        content
+            .rodiSnackbar(message: store.state.reviewFlow.snackbarMessage)
+            .overlay(alignment: .bottom) { networkConnectToast }
+            .environmentObject(networkConnectionMonitor)
+            .onAppear {
+                store.send(.launched)
+                store.send(.sceneBecameActive)
+            }
+            .onChange(of: scenePhase, perform: handleScenePhaseChange)
+            .onOpenURL(perform: handleOpenURL)
+    }
+
+}
+
+
+// MARK: - UI
+
+extension RootView {
+
+    private var content: some View {
         ZStack {
             rootContent
 
             if store.state.isLoginRequiredPresented {
                 LoginRequiredDialog(
                     dismissAction: { store.send(.loginRequiredDismissed) },
-                    kakaoLoginAction: { store.send(.socialLoginRequested(.kakao)) },
-                    appleLoginAction: { store.send(.socialLoginRequested(.apple)) }
+                    kakaoLoginAction: {
+                        store.send(.socialLoginRequested(.kakao))
+                    },
+                    appleLoginAction: {
+                        store.send(.socialLoginRequested(.apple))
+                    }
                 )
                 .transition(.opacity)
             }
@@ -70,14 +70,16 @@ struct RootView: View {
                 state: store.state.reviewFlow,
                 send: { store.send(.reviewFlow($0)) }
             )
-                .zIndex(2)
+            .zIndex(2)
 
             DrivePracticeView(
-                service: dependencies.drivePracticeService, state: store.state.drivePractice,
-                canPresentReviewPrompt: store.state.reviewFlow.review.route == .hidden,
+                service: dependencies.drivePracticeService,
+                state: store.state.drivePractice,
+                canPresentReviewPrompt: store.state.reviewFlow.review.route
+                    == .hidden,
                 send: { store.send(.drivePractice($0)) }
             )
-                .zIndex(3)
+            .zIndex(3)
 
             if let update = store.state.pendingUpdate {
                 RodiMandatoryUpdateDialog {
@@ -87,47 +89,21 @@ struct RootView: View {
             }
 
         }
-        .rodiSnackbar(message: store.state.reviewFlow.snackbarMessage)
-        .overlay(alignment: .bottom) {
-            if networkConnectionMonitor.status == .disconnected {
-                NetworkConnectionSnackbar(refreshAction: networkConnectionMonitor.refresh)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 96)
-                    .transition(.opacity)
-                    .zIndex(5)
-            }
-        }
-        .environmentObject(networkConnectionMonitor)
-        .onAppear {
-            store.send(.launched)
-            store.send(.sceneBecameActive)
-        }
-        .onChange(of: scenePhase) { phase in
-            switch phase {
-            case .active:
-                store.send(.sceneBecameActive)
-            case .inactive, .background:
-                store.send(.sceneBecameInactive)
-            @unknown default:
-                break
-            }
-        }
-        .onOpenURL { url in
-            if let sessionID = PracticeLiveActivityDeepLink.sessionID(from: url) {
-                if #available(iOS 16.1, *) {
-                    PracticeLiveActivityService.shared.cancel(sessionID: sessionID)
-                }
-                return
-            }
-            _ = SocialLoginService.handleOpenURL(url)
-        }
+
     }
 
-}
-
-
-// MARK: - Layout
-extension RootView {
+    @ViewBuilder
+    private var networkConnectToast: some View {
+        if networkConnectionMonitor.status == .disconnected {
+            NetworkConnectionSnackbar(
+                refreshAction: networkConnectionMonitor.refresh
+            )
+            .padding(.horizontal, 16)
+            .padding(.bottom, 96)
+            .transition(.opacity)
+            .zIndex(5)
+        }
+    }
 
     @ViewBuilder
     private var rootContent: some View {
@@ -137,10 +113,18 @@ extension RootView {
 
         case .onboarding(let context):
             OnboardingRouterView(
-                onComplete: { store.send(.onboardingCompleted(isCourseTutorialCompleted: $0)) },
+                onComplete: {
+                    store.send(
+                        .onboardingCompleted(isCourseTutorialCompleted: $0)
+                    )
+                },
                 automaticLoginProvider: automaticLoginProvider(for: context),
-                automaticLoginRequestConsumed: { store.send(.automaticLoginRequestConsumed) },
-                dependencies: OnboardingFeatureDependencies(appDependencies: dependencies)
+                automaticLoginRequestConsumed: {
+                    store.send(.automaticLoginRequestConsumed)
+                },
+                dependencies: OnboardingFeatureDependencies(
+                    appDependencies: dependencies
+                )
             )
 
         case .mainTabs:
@@ -154,30 +138,83 @@ extension RootView {
                     requestLogin: { store.send(.loginRequired($0)) },
                     onLogoutCompleted: { store.send(.logoutCompleted) },
                     navigationRequestID: store.state.navigationRequestID,
-                    homeTabSelectionRequestID: store.state.homeTabSelectionRequestID,
-                    homeReviewFlowFinishedRequestID: store.state.reviewFlow.homeFinishedRequestID,
-                    myPracticeRecordsReviewFlowFinishedRequestID: store.state.reviewFlow.myPracticeRecordsFinishedRequestID,
-                    myPostsReviewFlowFinishedRequestID: store.state.reviewFlow.myPostsFinishedRequestID,
-                    onReviewTestRequested: { store.send(.reviewFlow(.debugPromptRequested)) },
-                    onReviewRequested: { store.send(.reviewFlow(.requested($0))) },
+                    homeTabSelectionRequestID: store.state
+                        .homeTabSelectionRequestID,
+                    homeReviewFlowFinishedRequestID: store.state.reviewFlow
+                        .homeFinishedRequestID,
+                    myPracticeRecordsReviewFlowFinishedRequestID: store.state
+                        .reviewFlow.myPracticeRecordsFinishedRequestID,
+                    myPostsReviewFlowFinishedRequestID: store.state.reviewFlow
+                        .myPostsFinishedRequestID,
+                    onReviewTestRequested: {
+                        store.send(.reviewFlow(.debugPromptRequested))
+                    },
+                    onReviewRequested: {
+                        store.send(.reviewFlow(.requested($0)))
+                    },
                     courseDetailReviewPresentation: .init(
                         state: store.state.reviewFlow.review,
                         snackbarMessage: store.state.reviewFlow.snackbarMessage,
-                        isPresented: store.state.reviewFlow.entrySource == .courseDetail
+                        isPresented: store.state.reviewFlow.entrySource
+                            == .courseDetail
                             && store.state.reviewFlow.review.route != .hidden,
                         send: { store.send(.reviewFlow(.review($0))) }
                     ),
-                    isCourseTutorialCompleted: store.state.isCourseTutorialCompleted,
-                    onCourseTutorialCompleted: { store.send(.courseTutorialCompleted) }
+                    isCourseTutorialCompleted: store.state
+                        .isCourseTutorialCompleted,
+                    onCourseTutorialCompleted: {
+                        store.send(.courseTutorialCompleted)
+                    }
                 ),
-                dependencies: MainTabFeatureDependencies(appDependencies: dependencies)
+                dependencies: MainTabFeatureDependencies(
+                    appDependencies: dependencies
+                )
             )
         }
     }
 
     private func automaticLoginProvider(for context: OnboardingLaunchContext) -> SocialLoginProvider? {
-        guard case .automaticLogin(let provider) = context else { return nil }
+        guard case .automaticLogin(let provider) = context else {
+            return nil
+        }
+
         return provider
     }
 
+}
+
+
+// MARK: - Event
+
+extension RootView {
+    
+    func handleScenePhaseChange(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            store.send(.sceneBecameActive)
+            
+        case .inactive, .background:
+            store.send(.sceneBecameInactive)
+            
+        @unknown default:
+            break
+        }
+    }
+    
+    func handleOpenURL(_ url: URL) {
+
+            if let sessionID = PracticeLiveActivityDeepLink.sessionID(
+                from: url
+            ) {
+                if #available(iOS 16.1, *) {
+                    PracticeLiveActivityService.shared.cancel(
+                        sessionID: sessionID
+                    )
+                }
+                return
+            }
+            _ = SocialLoginService.handleOpenURL(url)
+        
+    }
+    
 }

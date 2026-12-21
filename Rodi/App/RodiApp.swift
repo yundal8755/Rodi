@@ -12,13 +12,6 @@ struct RodiApp: App {
 
     @UIApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appLifecycleDelegate
 
-    init() {
-        RodiLogger.configure()
-        RodiFontRegistrar.registerFonts()
-
-        KakaoConfiguration.initializeSDK()
-    }
-
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -93,4 +93,32 @@ final class AppDependencies {
             measurementStore: practiceMeasurementStore
         )
     }
+
+    func makeRootStore() -> StoreOf<RootReducer> {
+        let onboardingProgressStore = OnboardingProgressStore()
+
+        let reviewFlowReducer = ReviewFlowFactory.make(
+            placeRepository: placeRepository,
+            practiceRepository: practiceRepository,
+            reviewRepository: reviewRepository,
+            usesServerReviewForm: AppEnvironment.current == .development
+        )
+
+        let drivePracticeReducer = DrivePracticeReducer(
+            practiceRepository: practiceRepository,
+            measurementStore: practiceMeasurementStore,
+            drivePracticeService: drivePracticeService
+        )
+
+        return Store(
+            state: RootReducer.State(),
+            reducer: RootReducer(
+                tokenStore: tokenStore,
+                authRepository: authRepository,
+                onboardingProgressStore: onboardingProgressStore,
+                reviewFlowReducer: reviewFlowReducer,
+                drivePracticeReducer: drivePracticeReducer
+            )
+        )
+    }
 }

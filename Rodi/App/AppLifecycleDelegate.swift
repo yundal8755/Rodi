@@ -3,10 +3,8 @@
 //  Rodi
 //
 
-import Clarity
 import FirebaseAnalytics
 import FirebaseCore
-import UIKit
 
 final class AppLifecycleDelegate: NSObject, UIApplicationDelegate {
 
@@ -14,9 +12,23 @@ final class AppLifecycleDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        
+        // Logger
+        RodiLogger.configure()
+        
+        // Font
+        RodiFontRegistrar.registerFonts()
+        
+        // Firebase
         FirebaseApp.configure()
         FirebaseAnalyticsConfiguration.applyCollectionPolicy()
+        
+        // Clarity
         ClarityConfiguration.initializeIfEnabled()
+        
+        // Kakao
+        KakaoConfiguration.initializeSDK()
+        
         return true
     }
 
