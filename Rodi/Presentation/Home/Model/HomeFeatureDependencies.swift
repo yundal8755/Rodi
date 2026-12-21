@@ -23,7 +23,7 @@ struct HomeFeatureDependencies {
         recentSearchRepository = appDependencies.recentSearchRepository
         reviewRepository = appDependencies.reviewRepository
         courseRepository = appDependencies.courseRepository
-        isCourseReportingEnabled = AppEnvironment.current == .development
+        isCourseReportingEnabled = true
         memberRepository = appDependencies.memberRepository
         practiceMeasurementStore = appDependencies.practiceMeasurementStore
         drivePracticeService = appDependencies.drivePracticeService
